@@ -1,4 +1,4 @@
-// MonoGame - Copyright (C) MonoGame Foundation, Inc
+﻿// MonoGame - Copyright (C) MonoGame Foundation, Inc
 // This file is subject to the terms and conditions defined in
 // file 'LICENSE.txt', which is part of this source code package.
 
@@ -156,7 +156,8 @@ namespace Microsoft.Xna.Framework.Content
                     string originalReaderTypeString = reader.ReadString();
 
                     Func<ContentTypeReader> readerFunc;
-                    if (typeCreators.TryGetValue(originalReaderTypeString, out readerFunc))
+                    if (typeCreators.TryGetValue(originalReaderTypeString, out readerFunc) ||
+                        typeCreators.TryGetValue(NormalizeTypeString(originalReaderTypeString), out readerFunc))
                     {
                         contentReaders[i] = readerFunc();
                         needsInitialize[i] = true;
@@ -293,6 +294,27 @@ namespace Microsoft.Xna.Framework.Content
         {
             if (!typeCreators.ContainsKey(typeString))
                 typeCreators.Add(typeString, createFunction);
+
+            // NativeAOT 下 Assembly.FullName 可能不含 Version/Culture/PublicKeyToken，
+            // 而 XNB 里的类型名带完整程序集限定；额外按去掉程序集限定的规范名登记一份，保证能命中。
+            var normalized = NormalizeTypeString(typeString);
+            if (!typeCreators.ContainsKey(normalized))
+                typeCreators.Add(normalized, createFunction);
+        }
+
+        /// <summary>
+        /// 去掉类型名中的程序集限定（, Assembly, Version=..., Culture=..., PublicKeyToken=...），
+        /// 保留泛型参数结构，用于 NativeAOT 下 XNB 类型名与注册名的匹配。
+        /// </summary>
+        private static string NormalizeTypeString(string typeString)
+        {
+            if (string.IsNullOrEmpty(typeString) || typeString.IndexOf(", Version=", StringComparison.Ordinal) < 0)
+                return typeString;
+
+            return Regex.Replace(
+                typeString,
+                @",\s*[^,\[\]]+,\s*Version=[^,\]]+,\s*Culture=[^,\]]+,\s*PublicKeyToken=[^,\]]+",
+                string.Empty);
         }
 
         /// <summary>

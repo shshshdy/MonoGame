@@ -31,3 +31,6 @@
 [submodule "native/monogame/external/faudio"]
 	path = native/monogame/external/faudio
 	url = https://github.com/FNA-XNA/FAudio.git
+[submodule "ThirdParty/OpenHarmony.NDK.Bindings"]
+	path = ThirdParty/OpenHarmony.NDK.Bindings
+	url = https://github.com/shshshdy/OpenHarmony.NDK.Bindings.git

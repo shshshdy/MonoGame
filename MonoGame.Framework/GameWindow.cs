@@ -123,7 +123,7 @@ namespace Microsoft.Xna.Framework
 	    /// </summary>
 		public event EventHandler<EventArgs> ScreenDeviceNameChanged;
 
-#if WINDOWS || DESKTOPGL|| ANGLE || NATIVE
+#if WINDOWS || DESKTOPGL|| ANGLE || NATIVE || OPENHARMONY
 
         /// <summary>
 		/// Use this event to user text input.
@@ -228,7 +228,7 @@ namespace Microsoft.Xna.Framework
             EventHelpers.Raise(this, ScreenDeviceNameChanged, EventArgs.Empty);
 		}
 
-#if WINDOWS || DESKTOPGL || ANGLE || NATIVE
+#if WINDOWS || DESKTOPGL || ANGLE || NATIVE || OPENHARMONY
 
 	    /// <summary>
 	    /// Called when the window receives text input. Raises the <see cref="TextInput"/> event.

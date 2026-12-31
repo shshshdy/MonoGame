@@ -14,6 +14,7 @@ public sealed class BuildShadersTask : FrostingTask<BuildContext> { }
 [IsDependentOn(typeof(BuildWindowsDXTask))]
 [IsDependentOn(typeof(BuildAndroidTask))]
 [IsDependentOn(typeof(BuildiOSTask))]
+[IsDependentOn(typeof(BuildOpenHarmonyTask))]
 [IsDependentOn(typeof(BuildContentPipelineTask))]
 public sealed class BuildFrameworksTask : FrostingTask<BuildContext> { }
 
