@@ -65,7 +65,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ThirdParty\OpenHarmony.NDK.Bindings\OpenHarmony.NDK.Bindings\OpenHarmony.NDK.Bindings.csproj" />
+    <PackageReference Include="OpenHarmony.NDK.Bindings" Version="1.0.0" />
   </ItemGroup>
 
   <Import Project="MonoGame.Framework.Devices.Sensors.targets" />
