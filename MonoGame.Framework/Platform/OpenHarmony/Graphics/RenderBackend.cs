@@ -68,6 +68,8 @@ internal enum FrameCommandKind : byte
 {
     ClearTarget = 0,
     Draw = 1,
+    /// <summary>通用 Effect 绘制：CallIndex 索引 <c>effectCalls</c> 列表。</summary>
+    EffectDraw = 2,
 }
 
 /// <summary>
@@ -110,15 +112,21 @@ internal interface IGraphicsBackend : IDisposable
     int Height { get; }
     bool SupportsRenderTarget { get; }
     bool SupportsShaders { get; }
+    /// <summary>是否支持通用 Effect 管线（读取 Vulkan profile mgfxo：SPIR-V + 反射绑定、常量缓冲、采样器状态、混合/光栅状态）。</summary>
+    bool SupportsEffectPipeline { get; }
     void Resize(int width, int height);
     ITextureResource CreateTexture(int width, int height, ReadOnlySpan<byte> rgba);
     ITextureResource CreateRenderTarget(int width, int height);
+    /// <summary>创建 Effect 着色器后端资源（Vulkan 下为 VkShaderModule + DescriptorSetLayout + PipelineLayout 缓存）。</summary>
+    object? CreateEffectShader(ShaderStage stage, EffectShaderBlob blob);
+    void DestroyEffectShader(object shader);
     void RenderFrame(
         Color clearColor,
         ReadOnlySpan<SpriteVertex> vertices,
         ReadOnlySpan<ushort> indices,
         IReadOnlyList<SpriteDrawCall> calls,
-        IReadOnlyList<FrameCommand> commands);
+        IReadOnlyList<FrameCommand> commands,
+        IReadOnlyList<EffectDrawCall> effectCalls);
 }
 
 /// <summary>
@@ -140,6 +148,7 @@ internal sealed class NullGraphicsBackend : IGraphicsBackend
     public int Height => _height;
     public bool SupportsRenderTarget => true;
     public bool SupportsShaders => true;
+    public bool SupportsEffectPipeline => false;
     public int FrameCount { get; private set; }
     public int DrawCallCount { get; private set; }
     public int IndexCount { get; private set; }
@@ -162,12 +171,19 @@ internal sealed class NullGraphicsBackend : IGraphicsBackend
 
     public ITextureResource CreateRenderTarget(int width, int height) => new NullRenderTarget(width, height);
 
+    public object? CreateEffectShader(ShaderStage stage, EffectShaderBlob blob) => null;
+
+    public void DestroyEffectShader(object shader)
+    {
+    }
+
     public void RenderFrame(
         Color clearColor,
         ReadOnlySpan<SpriteVertex> vertices,
         ReadOnlySpan<ushort> indices,
         IReadOnlyList<SpriteDrawCall> calls,
-        IReadOnlyList<FrameCommand> commands)
+        IReadOnlyList<FrameCommand> commands,
+        IReadOnlyList<EffectDrawCall> effectCalls)
     {
         FrameCount++;
         LastClearColor = clearColor;

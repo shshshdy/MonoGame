@@ -27,6 +27,14 @@ public partial class GraphicsDevice
         PrimitiveType primitiveType, T[] vertexData, int vertexOffset, int numVertices,
         short[] indexData, int indexOffset, int primitiveCount, VertexDeclaration vertexDeclaration) where T : struct
     {
+        // 当前绑定了自定义 MGFX Effect 着色器：走通用 Effect 管线（Vulkan profile mgfxo → SPIR-V 管线）。
+        // 内置 SpriteEffect 的 SpriteBatch 默认路径仍走下方专用 2D 桥。
+        if (OhosUseEffectPipeline())
+        {
+            RecordEffectDrawUserIndexed(primitiveType, vertexData, vertexOffset, numVertices, indexData, null, indexOffset, primitiveCount, vertexDeclaration);
+            return;
+        }
+
         if (primitiveType != PrimitiveType.TriangleList || vertexData is not VertexPositionColorTexture[] vertices)
         {
             WarnUnsupportedDraw(typeof(T), primitiveType);
@@ -40,6 +48,12 @@ public partial class GraphicsDevice
         PrimitiveType primitiveType, T[] vertexData, int vertexOffset, int numVertices,
         int[] indexData, int indexOffset, int primitiveCount, VertexDeclaration vertexDeclaration) where T : struct
     {
+        if (OhosUseEffectPipeline())
+        {
+            RecordEffectDrawUserIndexed(primitiveType, vertexData, vertexOffset, numVertices, null, indexData, indexOffset, primitiveCount, vertexDeclaration);
+            return;
+        }
+
         if (primitiveType != PrimitiveType.TriangleList || vertexData is not VertexPositionColorTexture[] vertices)
         {
             WarnUnsupportedDraw(typeof(T), primitiveType);
@@ -69,9 +83,17 @@ public partial class GraphicsDevice
         var texture = Textures[0] as Texture2D;
         if (texture == null)
             return;
-        if (texture.Resource == null)
-            texture.EnsureResource();
-        var textureResource = texture.Resource;
+        ITextureResource? textureResource;
+        if (texture is RenderTarget2D renderTarget)
+        {
+            textureResource = renderTarget.TargetResource;
+        }
+        else
+        {
+            if (texture.Resource == null)
+                texture.EnsureResource();
+            textureResource = texture.Resource;
+        }
         if (textureResource == null)
         {
             WarnUnsupportedDraw(typeof(VertexPositionColorTexture), PrimitiveType.TriangleList);
@@ -189,24 +211,4 @@ public partial class GraphicsDevice
         });
     }
 
-    // 旧的占位实现保留签名，避免共享核心其它绘制入口调用时编译/链接缺失（当前未接通）。
-    private void PlatformDrawUserPrimitives<T>(PrimitiveType primitiveType, T[] vertexData, int vertexOffset, VertexDeclaration vertexDeclaration, int vertexCount) where T : struct
-    {
-        WarnUnsupportedDraw(typeof(T), primitiveType);
-    }
-
-    private void PlatformDrawPrimitives(PrimitiveType primitiveType, int vertexStart, int vertexCount)
-    {
-        WarnUnsupportedDraw(typeof(VertexBuffer), primitiveType);
-    }
-
-    private void PlatformDrawIndexedPrimitives(PrimitiveType primitiveType, int baseVertex, int startIndex, int primitiveCount)
-    {
-        WarnUnsupportedDraw(typeof(VertexBuffer), primitiveType);
-    }
-
-    private void PlatformDrawInstancedPrimitives(PrimitiveType primitiveType, int baseVertex, int startIndex, int primitiveCount, int baseInstance, int instanceCount)
-    {
-        WarnUnsupportedDraw(typeof(VertexBuffer), primitiveType);
-    }
 }

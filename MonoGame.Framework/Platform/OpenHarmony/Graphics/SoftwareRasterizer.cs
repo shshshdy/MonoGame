@@ -29,9 +29,13 @@ internal static class SoftwareRasterizer
         for (int c = 0; c < commands.Count; c++)
         {
             FrameCommand cmd = commands[c];
-            ITextureResource? cmdTarget = cmd.Kind == FrameCommandKind.ClearTarget
-                ? cmd.Target
-                : (cmd.CallIndex >= 0 && cmd.CallIndex < calls.Count ? calls[cmd.CallIndex].Target : null);
+            ITextureResource? cmdTarget = cmd.Kind switch
+            {
+                FrameCommandKind.ClearTarget => cmd.Target,
+                FrameCommandKind.Draw => cmd.CallIndex >= 0 && cmd.CallIndex < calls.Count ? calls[cmd.CallIndex].Target : null,
+                // 通用 Effect 绘制软件光栅化不执行，仅按目标切换（实际无绘制，不需要处理目标）
+                _ => active,
+            };
 
             if (!ReferenceEquals(cmdTarget, active))
             {

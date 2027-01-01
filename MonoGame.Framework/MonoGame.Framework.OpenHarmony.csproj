@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
@@ -37,7 +37,7 @@
 
   <ItemGroup>
     <Compile Include="Platform\OpenHarmony\**\*.cs" />
-    <Compile Include="Platform\Graphics\Effect\EffectResource.OpenGL.cs" />
+    <Compile Include="Platform\Graphics\Effect\EffectResource.OpenHarmony.cs" />
     <Compile Include="Platform\Audio\DynamicSoundEffectInstance.Default.cs" />
     <Compile Include="Platform\Audio\Microphone.Default.cs" />
     <Compile Include="Platform\Audio\Xact\WaveBank.Default.cs" />
@@ -61,7 +61,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Platform\Graphics\Effect\Resources\*.ogl.mgfxo" />
+    <EmbeddedResource Include="Platform\Graphics\Effect\Resources\*.vk.mgfxo" />
   </ItemGroup>
 
   <ItemGroup>

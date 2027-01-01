@@ -11,6 +11,9 @@ public partial class VertexBuffer
 {
     private byte[]? _data;
 
+    /// <summary>CPU 侧顶点字节镜像（供 Effect 管线在绘制时上传到 GPU 顶点缓冲）。</summary>
+    internal byte[]? OHOSRawData => _data;
+
     private unsafe void PlatformConstruct()
     {
         _data = new byte[Math.Max(0, VertexCount * VertexDeclaration.VertexStride)];

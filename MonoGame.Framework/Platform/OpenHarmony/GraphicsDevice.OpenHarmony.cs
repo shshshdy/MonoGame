@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Xna.Framework.Graphics;
 using OpenHarmony.VulkanGame.Platform;
 using OpenHarmony.VulkanGame.Platform.OHOS;
@@ -17,7 +17,10 @@ namespace Microsoft.Xna.Framework.Graphics;
 /// 当前状态：
 /// - 已接通：SpriteBatch 2D 绘制桥（PlatformDrawUserIndexedPrimitives → SpriteVertex/SpriteDrawCall →
 ///   Present 时 backend.RenderFrame）、后端创建/销毁、Clear/Present、RenderTarget 绑定、纹理上传。
-/// - 未接通：通用 Effect/Shader/ConstantBuffer 管线、3D 绘制（PlatformDrawPrimitives/DrawIndexedPrimitives 等）。
+/// - 已接通：原版 MonoGame Effect 管线（BasicEffect / SpriteEffect / 自定义 .fx 编译的 Vulkan profile mgfxo：
+///   EffectPass.Apply → Shader/ConstantBuffer/Textures/SamplerStates/BlendState → EffectDrawCall →
+///   VulkanContext 通用 Effect 管线；见 Graphics/EffectPipeline.OpenHarmony.cs）。
+/// - 未接通：实例化绘制（PlatformDrawInstancedPrimitives）、深度/模板附件（Effect 的 DepthStencilState 暂不生效）。
 /// - 无窗口自检可通过环境变量 MONOGAME_OHOS_SOFTWARE_RASTER=1 让 Null 后端做 CPU 软件光栅化，
 ///   MONOGAME_OHOS_FRAME_DUMP=/path.ppm 在 Dispose 时导出最后一帧（PPM）。
 /// </summary>
@@ -70,6 +73,16 @@ public partial class GraphicsDevice
             Environment.GetEnvironmentVariable("MONOGAME_OHOS_SOFTWARE_RASTER") == "1")
         {
             NullGraphicsBackend.SoftwareRasterize = true;
+        }
+
+        // 与旧 OpenHarmony.MonoGame 一致：后端可能按表面实际尺寸/预旋转修正了逻辑宽高，
+        // 这里立刻同步回 PresentationParameters，保证宿主/UI 首次布局即按真实逻辑尺寸计算。
+        if (_backend.Width != PresentationParameters.BackBufferWidth ||
+            _backend.Height != PresentationParameters.BackBufferHeight)
+        {
+            Log.Info($"GraphicsDevice 逻辑尺寸按后端修正: {PresentationParameters.BackBufferWidth}x{PresentationParameters.BackBufferHeight} → {_backend.Width}x{_backend.Height}");
+            PresentationParameters.BackBufferWidth = _backend.Width;
+            PresentationParameters.BackBufferHeight = _backend.Height;
         }
 
         // 能力字段（与 Native 后端同一口径；SpriteBatch 2D 路径为主）。
@@ -135,6 +148,8 @@ public partial class GraphicsDevice
         _frameIndices.Clear();
         _frameCalls.Clear();
         _frameCommands.Clear();
+        _frameEffectCalls.Clear();
+        _ohosEffectLayoutCache.Clear();
         DumpFrameIfRequested();
         _backend?.Dispose();
     }
@@ -178,17 +193,33 @@ public partial class GraphicsDevice
 
     private void PlatformPresent()
     {
-        // 本帧累积的 SpriteBatch 绘制（PlatformDrawUserIndexedPrimitives 写入）与清屏/离屏目标命令一次性提交。
+        // 本帧累积的 SpriteBatch 绘制 / 通用 Effect 绘制与清屏、离屏目标命令一次性提交。
         _backend.RenderFrame(
             _clearColor,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameVertices),
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameIndices),
             _frameCalls,
-            _frameCommands);
+            _frameCommands,
+            _frameEffectCalls);
         _frameVertices.Clear();
         _frameIndices.Clear();
         _frameCalls.Clear();
         _frameCommands.Clear();
+        _frameEffectCalls.Clear();
+
+        // 交换链重建后后端可能按表面变换修正了逻辑尺寸（预旋转/旋转屏幕）：
+        // 同步回 PresentationParameters / Viewport，并通知 UI 宿主按新尺寸重新布局（对应旧框架 Present 的同步逻辑）。
+        if (_backend.Width != PresentationParameters.BackBufferWidth ||
+            _backend.Height != PresentationParameters.BackBufferHeight)
+        {
+            Log.Info($"GraphicsDevice 逻辑尺寸按后端修正: {PresentationParameters.BackBufferWidth}x{PresentationParameters.BackBufferHeight} → {_backend.Width}x{_backend.Height}");
+            PresentationParameters.BackBufferWidth = _backend.Width;
+            PresentationParameters.BackBufferHeight = _backend.Height;
+            Viewport = new Viewport(0, 0, _backend.Width, _backend.Height, _viewport.MinDepth, _viewport.MaxDepth);
+            ScissorRectangle = Viewport.Bounds;
+            EventHelpers.Raise(this, PresentationChanged, new PresentationEventArgs(PresentationParameters));
+            OnDeviceReset();
+        }
     }
 
     private void PlatformSetViewport(ref Viewport viewport)
@@ -239,12 +270,36 @@ public partial class GraphicsDevice
         if (!applyShaders)
             return;
 
-        // TODO(OpenHarmony): 把 _vertexShader / _pixelShader / 顶点缓冲 / 常量缓冲 / 纹理与采样器
-        // 接到 VulkanContext 管线（MGFX 字节码 → SPIR-V 或内置 SpriteEffect 特化）。
+        // Effect 管线在每次绘制调用时把当前着色器/常量缓冲/纹理/采样器/混合/光栅状态拍进 EffectDrawCall
+        // （见 Graphics/EffectPipeline.OpenHarmony.cs），这里只需清脏标记，Present 时统一提交给后端。
         _indexBufferDirty = false;
         _vertexBuffersDirty = false;
         _vertexShaderDirty = false;
         _pixelShaderDirty = false;
+    }
+
+    private void PlatformDrawUserPrimitives<T>(PrimitiveType primitiveType, T[] vertexData, int vertexOffset, VertexDeclaration vertexDeclaration, int vertexCount) where T : struct
+    {
+        RecordEffectDrawUserPrimitives(primitiveType, vertexData, vertexOffset, vertexDeclaration, vertexCount);
+    }
+
+    private void PlatformDrawPrimitives(PrimitiveType primitiveType, int vertexStart, int vertexCount)
+    {
+        RecordEffectDrawPrimitives(primitiveType, vertexStart, vertexCount);
+    }
+
+    private void PlatformDrawIndexedPrimitives(PrimitiveType primitiveType, int baseVertex, int startIndex, int primitiveCount)
+    {
+        RecordEffectDrawIndexedPrimitives(primitiveType, baseVertex, startIndex, primitiveCount);
+    }
+
+    private void PlatformDrawInstancedPrimitives(PrimitiveType primitiveType, int baseVertex, int startIndex, int primitiveCount, int baseInstance, int instanceCount)
+    {
+        if (_ohosEffectWarnCount < 8)
+        {
+            _ohosEffectWarnCount++;
+            Log.Warn($"OpenHarmony 后端暂不支持实例化绘制（{primitiveType}, instances={instanceCount}），已忽略");
+        }
     }
 
     private void PlatformGetBackBufferData<T>(Rectangle? rect, T[] data, int startIndex, int count) where T : struct

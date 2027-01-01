@@ -30,6 +30,8 @@ internal sealed unsafe class OHOSSoftwareBackend : IGraphicsBackend
     public int Height => _height;
     public bool SupportsRenderTarget => true;
     public bool SupportsShaders => true;
+    /// <summary>CPU 光栅化只实现内置 SpriteBatch 管线；通用 Effect（SPIR-V）绘制在软件回退下忽略。</summary>
+    public bool SupportsEffectPipeline => false;
 
     private OHOSSoftwareBackend(IntPtr window, int width, int height)
     {
@@ -74,12 +76,19 @@ internal sealed unsafe class OHOSSoftwareBackend : IGraphicsBackend
     public ITextureResource CreateRenderTarget(int width, int height)
         => new CpuRenderTarget(Math.Max(1, width), Math.Max(1, height));
 
+    public object? CreateEffectShader(ShaderStage stage, EffectShaderBlob blob) => null;
+
+    public void DestroyEffectShader(object shader)
+    {
+    }
+
     public void RenderFrame(
         Color clearColor,
         ReadOnlySpan<SpriteVertex> vertices,
         ReadOnlySpan<ushort> indices,
         IReadOnlyList<SpriteDrawCall> calls,
-        IReadOnlyList<FrameCommand> commands)
+        IReadOnlyList<FrameCommand> commands,
+        IReadOnlyList<EffectDrawCall> effectCalls)
     {
         SoftwareRasterizer.RenderFrame(clearColor, vertices, indices, calls, commands, _width, _height, _frame);
         PresentToNativeWindow();

@@ -68,6 +68,7 @@ internal sealed unsafe class VkFunctions
     public delegate* unmanaged[Cdecl]<ulong, ulong, IntPtr, void> DestroyDescriptorPool;
     public delegate* unmanaged[Cdecl]<ulong, VkDescriptorSetAllocateInfo*, ulong*, int> AllocateDescriptorSets;
     public delegate* unmanaged[Cdecl]<ulong, ulong, uint, ulong*, int> FreeDescriptorSets;
+    public delegate* unmanaged[Cdecl]<ulong, ulong, uint, int> ResetDescriptorPool;
     public delegate* unmanaged[Cdecl]<ulong, uint, VkWriteDescriptorSet*, uint, IntPtr, void> UpdateDescriptorSets;
     public delegate* unmanaged[Cdecl]<ulong, VkCommandPoolCreateInfo*, IntPtr, ulong*, int> CreateCommandPool;
     public delegate* unmanaged[Cdecl]<ulong, ulong, IntPtr, void> DestroyCommandPool;
@@ -86,6 +87,8 @@ internal sealed unsafe class VkFunctions
     public delegate* unmanaged[Cdecl]<ulong, uint, uint, VkViewport*, void> CmdSetViewport;
     public delegate* unmanaged[Cdecl]<ulong, uint, uint, VkRect2D*, void> CmdSetScissor;
     public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, int, uint, void> CmdDrawIndexed;
+    public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, void> CmdDraw;
+    public delegate* unmanaged[Cdecl]<ulong, float*, void> CmdSetBlendConstants;
     public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, uint, IntPtr, uint, IntPtr, uint, VkImageMemoryBarrier*, void> CmdPipelineBarrier;
     public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, VkBufferImageCopy*, void> CmdCopyBufferToImage;
     public delegate* unmanaged[Cdecl]<ulong, VkBufferCreateInfo*, IntPtr, ulong*, int> CreateBuffer;
@@ -187,6 +190,7 @@ internal sealed unsafe class VkFunctions
         DestroyDescriptorPool = (delegate* unmanaged[Cdecl]<ulong, ulong, IntPtr, void>)Resolve(inst, "vkDestroyDescriptorPool");
         AllocateDescriptorSets = (delegate* unmanaged[Cdecl]<ulong, VkDescriptorSetAllocateInfo*, ulong*, int>)Resolve(inst, "vkAllocateDescriptorSets");
         FreeDescriptorSets = (delegate* unmanaged[Cdecl]<ulong, ulong, uint, ulong*, int>)Resolve(inst, "vkFreeDescriptorSets");
+        ResetDescriptorPool = (delegate* unmanaged[Cdecl]<ulong, ulong, uint, int>)Resolve(inst, "vkResetDescriptorPool");
         UpdateDescriptorSets = (delegate* unmanaged[Cdecl]<ulong, uint, VkWriteDescriptorSet*, uint, IntPtr, void>)Resolve(inst, "vkUpdateDescriptorSets");
         CreateCommandPool = (delegate* unmanaged[Cdecl]<ulong, VkCommandPoolCreateInfo*, IntPtr, ulong*, int>)Resolve(inst, "vkCreateCommandPool");
         DestroyCommandPool = (delegate* unmanaged[Cdecl]<ulong, ulong, IntPtr, void>)Resolve(inst, "vkDestroyCommandPool");
@@ -204,7 +208,9 @@ internal sealed unsafe class VkFunctions
         CmdPushConstants = (delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, uint, void*, void>)Resolve(inst, "vkCmdPushConstants");
         CmdSetViewport = (delegate* unmanaged[Cdecl]<ulong, uint, uint, VkViewport*, void>)Resolve(inst, "vkCmdSetViewport");
         CmdSetScissor = (delegate* unmanaged[Cdecl]<ulong, uint, uint, VkRect2D*, void>)Resolve(inst, "vkCmdSetScissor");
+        CmdDraw = (delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, void>)Resolve(inst, "vkCmdDraw");
         CmdDrawIndexed = (delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, int, uint, void>)Resolve(inst, "vkCmdDrawIndexed");
+        CmdSetBlendConstants = (delegate* unmanaged[Cdecl]<ulong, float*, void>)Resolve(inst, "vkCmdSetBlendConstants");
         CmdPipelineBarrier = (delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, uint, IntPtr, uint, IntPtr, uint, VkImageMemoryBarrier*, void>)Resolve(inst, "vkCmdPipelineBarrier");
         CmdCopyBufferToImage = (delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, VkBufferImageCopy*, void>)Resolve(inst, "vkCmdCopyBufferToImage");
         CreateBuffer = (delegate* unmanaged[Cdecl]<ulong, VkBufferCreateInfo*, IntPtr, ulong*, int>)Resolve(inst, "vkCreateBuffer");

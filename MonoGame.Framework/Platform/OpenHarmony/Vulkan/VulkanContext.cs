@@ -1,8 +1,9 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using OpenHarmony.VulkanGame.Platform;
 
 namespace OpenHarmony.VulkanGame.Vulkan;
 
@@ -12,7 +13,7 @@ namespace OpenHarmony.VulkanGame.Vulkan;
 /// → VkSwapchainKHR → RenderPass(FIFO) → SpriteBatch 管线（SPIR-V, push constant 视口尺寸, 单张采样纹理）。
 /// 全部 Vulkan 调用通过 <c>libvulkan.so</c> 的 <c>vkGetInstanceProcAddr</c> 函数指针完成，不依赖 SDL / EGL。
 /// </summary>
-internal sealed unsafe class VulkanContext : IGraphicsBackend
+internal sealed unsafe partial class VulkanContext : IGraphicsBackend
 {
     private const int MaxFramesInFlight = 2;
     private const int DefaultVertexCapacity = 8192;
@@ -438,12 +439,29 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         uint transform = caps.currentTransform != 0 ? caps.currentTransform : Vk.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
         bool quarterTurn = (transform & (Vk.VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | Vk.VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) != 0;
 
-        // caps.currentExtent 是窗口逻辑方向尺寸；预旋转时交换链图像要按自然方向创建，
-        // 渲染时由 _surfaceTransform 将主帧缓冲顶点预旋转，合成器不再做二次旋转（否则会旋转 + 拉伸）。
+        // OHOS 上 XComponent 的窗口逻辑尺寸来自 PlatformHost.WindowWidth/Height；
+        // 旋转 90/270 时 swapchain 缓冲（面板自然方向）与窗口逻辑方向宽高相反。
+        // 若拿不到窗口尺寸再退回 caps.currentExtent（按自然方向处理）。
         VkExtent2D logicalExtent;
-        if (caps.currentExtent.width != 0xFFFFFFFF && caps.currentExtent.width > 0 && caps.currentExtent.height > 0)
+        if (PlatformHost.WindowWidth > 0 && PlatformHost.WindowHeight > 0)
         {
-            logicalExtent = caps.currentExtent;
+            uint ww = (uint)PlatformHost.WindowWidth;
+            uint wh = (uint)PlatformHost.WindowHeight;
+            // 冷启动首个 OnSurfaceCreated 时窗口尺寸尚未按旋转更新（仍是面板自然竖向 1260x2720）；
+            // 若此时表面带 90/270 旋转，则逻辑方向应取旋转后的横向（长边为宽），
+            // 否则首帧逻辑尺寸会短暂停在竖向并触发一次多余的交换链重建/布局抖动。
+            if (quarterTurn && wh > ww)
+            {
+                (ww, wh) = (wh, ww);
+            }
+            logicalExtent.width = ww;
+            logicalExtent.height = wh;
+        }
+        else if (caps.currentExtent.width != 0xFFFFFFFF && caps.currentExtent.width > 0 && caps.currentExtent.height > 0)
+        {
+            logicalExtent = quarterTurn
+                ? new VkExtent2D { width = caps.currentExtent.height, height = caps.currentExtent.width }
+                : caps.currentExtent;
         }
         else
         {
@@ -460,6 +478,9 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         // 对外（GraphicsDevice / UIContext 等）暴露的始终是逻辑方向尺寸
         _width = (int)logicalExtent.width;
         _height = (int)logicalExtent.height;
+        Log.Info($"交换链尺寸: caps.currentExtent={caps.currentExtent.width}x{caps.currentExtent.height}, " +
+                 $"transform=0x{transform:X}, window={PlatformHost.WindowWidth}x{PlatformHost.WindowHeight}, " +
+                 $"extent={_extent.width}x{_extent.height}, logical={_width}x{_height}");
 
         // 表面格式：优先 B8G8R8A8_UNORM / R8G8B8A8_UNORM
         uint formatCount = 0;
@@ -554,6 +575,8 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         CreateRenderPassIfNeeded();
         CreateFramebuffers();
         CreateRenderFinishedSemaphores();
+        // 非 Identity 旋转：主画面先画到逻辑尺寸离屏目标，帧末旋转合成到交换链（见 VulkanContext.Effect.cs）
+        CreateLogicalMainTargetIfNeeded();
     }
 
     private void CreateImageViews()
@@ -611,6 +634,12 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
             Vk.VK_FORMAT_R8G8B8A8_UNORM,
             Vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
             Vk.VK_IMAGE_LAYOUT_UNDEFINED,
+            Vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        // 逻辑主目标（预旋转时充当主帧缓冲）：一帧内从离屏目标切回主画面时用 LOAD 版本续画。
+        _targetLoadRenderPass = CreateColorRenderPass(
+            Vk.VK_FORMAT_R8G8B8A8_UNORM,
+            Vk.VK_ATTACHMENT_LOAD_OP_LOAD,
+            Vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             Vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
@@ -920,6 +949,9 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
 
     private void DestroySwapchainResources()
     {
+        DestroyLogicalMainTarget();
+        // 主 RenderPass（_renderPass）即将重建/销毁：引用它的 Effect 管线缓存与主缓冲管线一起失效。
+        DestroyEffectPipelinesForMainRenderPass();
         for (int i = 0; i < _renderFinishedSemaphores.Length; i++)
             _vk.DestroySemaphore(_device, _renderFinishedSemaphores[i], IntPtr.Zero);
         _renderFinishedSemaphores = Array.Empty<ulong>();
@@ -1424,12 +1456,19 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         }
     }
 
+    private enum GeometryBinding : byte
+    {
+        Sprite = 0,
+        Effect = 1,
+    }
+
     public void RenderFrame(
         Color clearColor,
         ReadOnlySpan<SpriteVertex> vertices,
         ReadOnlySpan<ushort> indices,
         IReadOnlyList<SpriteDrawCall> calls,
-        IReadOnlyList<FrameCommand> commands)
+        IReadOnlyList<FrameCommand> commands,
+        IReadOnlyList<EffectDrawCall> effectCalls)
     {
         if (_disposed)
             return;
@@ -1441,8 +1480,14 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         if (_swapchain == 0)
             return;
 
-        if (vertices.Length > _vertexCapacity || indices.Length > _indexCapacity)
-            EnsureDynamicBuffers(vertices.Length, indices.Length);
+        // 预旋转表面：所有主帧缓冲绘制先落到逻辑尺寸离屏目标，帧末再统一旋转合成到交换链。
+        bool useLogicalMain = _logicalMainTarget != null;
+        int quadVertexBase = vertices.Length;
+        int quadIndexBase = indices.Length;
+        int requiredVertices = vertices.Length + (useLogicalMain ? 4 : 0);
+        int requiredIndices = indices.Length + (useLogicalMain ? 6 : 0);
+        if (requiredVertices > _vertexCapacity || requiredIndices > _indexCapacity)
+            EnsureDynamicBuffers(requiredVertices, requiredIndices);
 
         int frame = _frameIndex;
         ulong fence = _inFlightFences[frame];
@@ -1471,83 +1516,32 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
 
         _vk.ResetFences(_device, 1, &fence);
 
-        // 预创建本帧用到的管线（混合/效果/目标 RenderPass 各一份，缓存复用）
+        // 预创建本帧用到的 sprite 管线（混合/离屏目标 RenderPass 各一份，缓存复用）
         for (int i = 0; i < calls.Count; i++)
         {
             var call = calls[i];
             if (call.IndexCount <= 0 || call.Texture is not VkTexture)
                 continue;
-            GetPipeline(call.Target is not null, call.Blend, call.Texture is IRenderTargetResource);
+            // 预旋转时主画面绘制在逻辑尺寸离屏目标（R8G8B8A8_UNORM / _targetRenderPass），sprite 管线也须按离屏目标 RenderPass 创建。
+            GetPipeline(call.Target is not null || useLogicalMain, call.Blend, call.Texture is IRenderTargetResource);
         }
 
-        // 上传本帧顶点 / 索引（HostVisible | HostCoherent，映射指针直写）
+        // 上传本帧 sprite 顶点 / 索引（HostVisible | HostCoherent，映射指针直写）
         if (vertices.Length > 0)
         {
-            bool rotateMain = _surfaceTransform != Vk.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-            if (!rotateMain)
-            {
-                fixed (SpriteVertex* pVertices = vertices)
-                    Buffer.MemoryCopy(pVertices, (void*)_vertexMapped, (long)_vertexCapacity * 20, (long)vertices.Length * 20);
-            }
-            else
-            {
-                // 只预旋转画到主帧缓冲（交换链）的顶点；离屏目标按自身像素坐标绘制，不参与旋转。
-                if (_mainVertexMask.Length < vertices.Length)
-                    _mainVertexMask = new byte[Math.Max(vertices.Length, _mainVertexMask.Length * 2)];
-                else
-                    Array.Clear(_mainVertexMask, 0, vertices.Length);
-
-                for (int i = 0; i < calls.Count; i++)
-                {
-                    var call = calls[i];
-                    if (call.Target is not null || call.IndexCount <= 0)
-                        continue;
-                    int end = Math.Min(call.FirstIndex + call.IndexCount, indices.Length);
-                    for (int k = call.FirstIndex; k < end; k++)
-                    {
-                        int vi = indices[k];
-                        if ((uint)vi < (uint)vertices.Length)
-                            _mainVertexMask[vi] = 1;
-                    }
-                }
-
-                float bw = _extent.width;
-                float bh = _extent.height;
-                SpriteVertex* dst = (SpriteVertex*)_vertexMapped;
-                for (int i = 0; i < vertices.Length; i++)
-                {
-                    SpriteVertex v = vertices[i];
-                    if (_mainVertexMask[i] != 0)
-                    {
-                        float x = v.X;
-                        float y = v.Y;
-                        if ((_surfaceTransform & Vk.VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) != 0)
-                        {
-                            // 屏幕 (x,y) → 交换链缓冲 (Bw - y, x)
-                            v.X = bw - y;
-                            v.Y = x;
-                        }
-                        else if ((_surfaceTransform & Vk.VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR) != 0)
-                        {
-                            v.X = bw - x;
-                            v.Y = bh - y;
-                        }
-                        else if ((_surfaceTransform & Vk.VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) != 0)
-                        {
-                            // 屏幕 (x,y) → 交换链缓冲 (y, Bh - x)
-                            v.X = y;
-                            v.Y = bh - x;
-                        }
-                    }
-                    dst[i] = v;
-                }
-            }
+            fixed (SpriteVertex* pVertices = vertices)
+                Buffer.MemoryCopy(pVertices, (void*)_vertexMapped, (long)_vertexCapacity * 20, (long)vertices.Length * 20);
         }
         if (indices.Length > 0)
         {
             fixed (ushort* pIndices = indices)
                 Buffer.MemoryCopy(pIndices, (void*)_indexMapped, (long)_indexCapacity * sizeof(ushort), (long)indices.Length * sizeof(ushort));
         }
+        if (useLogicalMain)
+            WriteLogicalMainCompositeQuad(quadVertexBase, quadIndexBase);
+
+        // Effect 帧资源：重置本帧描述符池，上传 Effect 顶点/索引/常量缓冲（必须在等待本帧 fence 之后）
+        PrepareEffectFrame(frame, effectCalls, out var preparedEffect);
 
         ulong cmd = _commandBuffers[frame];
         _vk.ResetCommandBuffer(cmd, 0);
@@ -1563,6 +1557,7 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         bool activeIsTarget = false;
         VkRenderTarget? activeTarget = null;
         ulong activePipeline = 0;
+        GeometryBinding activeGeometry = GeometryBinding.Sprite;
 
         for (int ci = 0; ci < commands.Count; ci++)
         {
@@ -1573,12 +1568,19 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
             {
                 target = fc.Target;
             }
-            else
+            else if (fc.Kind == FrameCommandKind.Draw)
             {
                 callIndex = fc.CallIndex;
                 if (callIndex < 0 || callIndex >= calls.Count)
                     continue;
                 target = calls[callIndex].Target;
+            }
+            else // FrameCommandKind.EffectDraw
+            {
+                callIndex = fc.CallIndex;
+                if (callIndex < 0 || callIndex >= effectCalls.Count)
+                    continue;
+                target = effectCalls[callIndex].Target;
             }
 
             ITextureResource? active = activeIsTarget ? activeTarget : null;
@@ -1602,32 +1604,52 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
                     activeIsTarget = false;
                     activeTarget = null;
                 }
+                activeGeometry = GeometryBinding.Sprite;
             }
 
-            if (fc.Kind != FrameCommandKind.Draw)
-                continue;
-
-            SpriteDrawCall call = calls[callIndex];
-            if (call.IndexCount <= 0 || call.Texture is not VkTexture texture)
-                continue;
-
-            ulong pipeline = GetPipeline(activeIsTarget, call.Blend, call.Texture is IRenderTargetResource);
-            if (pipeline == 0)
-                continue;
-            if (pipeline != activePipeline)
+            if (fc.Kind == FrameCommandKind.Draw)
             {
-                _vk.CmdBindPipeline(cmd, Vk.VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-                activePipeline = pipeline;
+                SpriteDrawCall call = calls[callIndex];
+                if (call.IndexCount <= 0 || call.Texture is not VkTexture texture)
+                    continue;
+                if (activeGeometry != GeometryBinding.Sprite)
+                {
+                    BindGeometry(cmd);
+                    activeGeometry = GeometryBinding.Sprite;
+                }
+
+                bool targetPassPipeline = activeIsTarget || _logicalMainTarget != null;
+                ulong pipeline = GetPipeline(targetPassPipeline, call.Blend, call.Texture is IRenderTargetResource);
+                if (pipeline == 0)
+                    continue;
+                if (pipeline != activePipeline)
+                {
+                    _vk.CmdBindPipeline(cmd, Vk.VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                    activePipeline = pipeline;
+                }
+                ulong set = call.PointSampler ? texture.DescriptorSetPoint : texture.DescriptorSetLinear;
+                _vk.CmdBindDescriptorSets(cmd, Vk.VK_PIPELINE_BIND_POINT_GRAPHICS, _pipelineLayout, 0, 1, &set, 0, null);
+                _vk.CmdDrawIndexed(cmd, (uint)call.IndexCount, 1, (uint)call.FirstIndex, 0, 0);
             }
-            ulong set = call.PointSampler ? texture.DescriptorSetPoint : texture.DescriptorSetLinear;
-            _vk.CmdBindDescriptorSets(cmd, Vk.VK_PIPELINE_BIND_POINT_GRAPHICS, _pipelineLayout, 0, 1, &set, 0, null);
-            _vk.CmdDrawIndexed(cmd, (uint)call.IndexCount, 1, (uint)call.FirstIndex, 0, 0);
+            else if (fc.Kind == FrameCommandKind.EffectDraw)
+            {
+                // 预旋转时主画面走逻辑目标的 _targetRenderPass，Effect 管线同样按离屏目标 RenderPass 建。
+                ExecuteEffectDraw(cmd, activeIsTarget || _logicalMainTarget != null, effectCalls[callIndex], preparedEffect[callIndex],
+                    ref activePipeline, ref activeGeometry);
+            }
         }
 
         if (activeIsTarget)
             FinishTargetPass(cmd, activeTarget!);
         else
             _vk.CmdEndRenderPass(cmd);
+
+        if (useLogicalMain)
+        {
+            // 逻辑主目标 RenderPass 的 finalLayout 已是 SHADER_READ_ONLY_OPTIMAL；补可见性屏障后旋转合成到交换链。
+            BarrierImageColorWriteToShaderRead(cmd, _logicalMainTarget!.Image);
+            CompositeLogicalMain(cmd, imageIndex, quadVertexBase, quadIndexBase);
+        }
 
         // 主帧缓冲：COLOR_ATTACHMENT_OPTIMAL → PRESENT_SRC_KHR
         var presentBarrier = new VkImageMemoryBarrier
@@ -1715,6 +1737,25 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
         if (clear)
             pClear = &clearValue;
 
+        if (_logicalMainTarget != null)
+        {
+            // 预旋转：主画面画到逻辑尺寸离屏目标（_targetRenderPass CLEAR / _targetLoadRenderPass LOAD，帧末统一合成）。
+            var logicalBegin = new VkRenderPassBeginInfo
+            {
+                sType = Vk.VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+                pNext = IntPtr.Zero,
+                renderPass = clear ? _targetRenderPass : _targetLoadRenderPass,
+                framebuffer = _logicalMainTarget.Framebuffer,
+                renderArea = new VkRect2D { x = 0, y = 0, width = (uint)_width, height = (uint)_height },
+                clearValueCount = clear ? 1u : 0u,
+                pClearValues = pClear,
+            };
+            _vk.CmdBeginRenderPass(cmd, &logicalBegin, 1 /* VK_SUBPASS_CONTENTS_INLINE */);
+            SetPassViewport(cmd, (uint)_width, (uint)_height);
+            BindGeometry(cmd);
+            return;
+        }
+
         var renderPassBegin = new VkRenderPassBeginInfo
         {
             sType = Vk.VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
@@ -1784,6 +1825,11 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
     {
         _vk.CmdEndRenderPass(cmd);
         // RenderPass finalLayout 已转到 SHADER_READ_ONLY_OPTIMAL；补一次内存可见性屏障，供后续主通道采样。
+        BarrierImageColorWriteToShaderRead(cmd, target.Image);
+    }
+
+    private void BarrierImageColorWriteToShaderRead(ulong cmd, ulong image)
+    {
         var barrier = new VkImageMemoryBarrier
         {
             sType = Vk.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -1794,7 +1840,7 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
             newLayout = Vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             srcQueueFamilyIndex = Vk.VK_QUEUE_FAMILY_IGNORED,
             dstQueueFamilyIndex = Vk.VK_QUEUE_FAMILY_IGNORED,
-            image = target.Image,
+            image = image,
             subresourceRange = new VkImageSubresourceRange
             {
                 aspectMask = Vk.VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1881,6 +1927,7 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
             if (_device != 0)
             {
                 DestroySwapchainResources();
+                DestroyEffectResources();
                 for (int i = 0; i < MaxFramesInFlight; i++)
                 {
                     if (_imageAvailableSemaphores[i] != 0)
@@ -1895,6 +1942,11 @@ internal sealed unsafe class VulkanContext : IGraphicsBackend
                 foreach (ulong pipeline in _targetPipelines.Values)
                     _vk.DestroyPipeline(_device, pipeline, IntPtr.Zero);
                 _targetPipelines.Clear();
+                if (_targetLoadRenderPass != 0)
+                {
+                    _vk.DestroyRenderPass(_device, _targetLoadRenderPass, IntPtr.Zero);
+                    _targetLoadRenderPass = 0;
+                }
                 if (_targetRenderPass != 0)
                 {
                     _vk.DestroyRenderPass(_device, _targetRenderPass, IntPtr.Zero);

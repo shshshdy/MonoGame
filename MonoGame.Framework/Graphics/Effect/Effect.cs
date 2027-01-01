@@ -1,4 +1,4 @@
-﻿// MonoGame - Copyright (C) MonoGame Foundation, Inc
+// MonoGame - Copyright (C) MonoGame Foundation, Inc
 // This file is subject to the terms and conditions defined in
 // file 'LICENSE.txt', which is part of this source code package.
 
@@ -146,6 +146,16 @@ namespace Microsoft.Xna.Framework.Graphics
                 // Create one.
                 cloneSource = new Effect(graphicsDevice);
                 cloneSource.ReadEffect(header, reader);
+
+#if OPENHARMONY
+                // OHOS：内置 SpriteEffect 的着色器仍走 OHOSBridge 专用 SpriteBatch 2D 桥（CPU 变换/反预乘等），
+                // 其它 Effect（BasicEffect/自定义 .fx）走通用 Vulkan Effect 管线。
+                if (ReferenceEquals(effectCode, EffectResource.SpriteEffect.Bytecode))
+                {
+                    foreach (var shader in cloneSource._shaders)
+                        shader.OHOSIsStockSpriteShader = true;
+                }
+#endif
 
                 // Check file tail to ensure we parsed the content correctly.
                     var tail = reader.ReadInt32();

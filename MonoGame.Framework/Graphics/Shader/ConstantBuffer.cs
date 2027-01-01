@@ -124,8 +124,15 @@ namespace Microsoft.Xna.Framework.Graphics
                         // TODO: HLSL can be told to use row-major. We should handle that too.
                         if (param.ParameterClass == EffectParameterClass.Matrix)
                         {
+#if OPENHARMONY
+                            // Vulkan profile matrix metadata swaps rows/columns vs HLSL;
+                            // data is stored as RowCount columns of ColumnCount floats.
+                            rowsUsed = param.RowCount;
+                            SetData(offset, param.RowCount, param.ColumnCount, param.Data);
+#else
                             rowsUsed = param.ColumnCount;
                             SetData(offset, param.ColumnCount, param.RowCount, param.Data);
+#endif
                         }
                         else
                         {

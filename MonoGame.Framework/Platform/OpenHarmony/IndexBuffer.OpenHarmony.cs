@@ -8,6 +8,9 @@ public partial class IndexBuffer
 {
     private byte[]? _data;
 
+    /// <summary>CPU 侧索引字节镜像（供 Effect 管线在绘制时上传到 GPU 索引缓冲）。</summary>
+    internal byte[]? OHOSRawData => _data;
+
     private void PlatformConstruct(IndexElementSize indexElementSize, int indexCount)
     {
         var indexBytes = indexElementSize == IndexElementSize.SixteenBits ? 2 : 4;

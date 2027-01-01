@@ -199,8 +199,33 @@ internal static class Vk
     public const uint VK_COMPARE_OP_ALWAYS = 7;
 
     // VkDescriptorType / VkDescriptorPoolCreateFlagBits
+    public const uint VK_DESCRIPTOR_TYPE_SAMPLER = 0;
     public const uint VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1;
+    public const uint VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE = 2;
+    public const uint VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC = 8;
     public const uint VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT = 0x1;
+    public const uint VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT = 0x10;
+    public const uint VK_BLEND_OP_SUBTRACT = 1;
+    public const uint VK_BLEND_OP_REVERSE_SUBTRACT = 2;
+    public const uint VK_BLEND_OP_MIN = 3;
+    public const uint VK_BLEND_OP_MAX = 4;
+    public const uint VK_BLEND_FACTOR_CONSTANT_COLOR = 10;
+    public const uint VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR = 11;
+    public const uint VK_BLEND_FACTOR_CONSTANT_ALPHA = 12;
+    public const uint VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA = 13;
+    public const uint VK_BLEND_FACTOR_SRC_ALPHA_SATURATE = 14;
+    public const uint VK_CULL_MODE_FRONT_BIT = 0x1;
+    public const uint VK_CULL_MODE_BACK_BIT = 0x2;
+    public const uint VK_FRONT_FACE_CLOCKWISE = 1;
+    public const uint VK_POLYGON_MODE_LINE = 1;
+    public const uint VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT = 1;
+    public const uint VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER = 3;
+    public const uint VK_SAMPLER_MIPMAP_MODE_LINEAR = 1;
+    public const uint VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK = 0;
+    public const uint VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE = 4;
+    public const uint VK_DYNAMIC_STATE_BLEND_CONSTANTS = 4;
+    public const uint VK_INDEX_TYPE_UINT32 = 1;
+    public const uint VK_VERTEX_INPUT_RATE_INSTANCE = 1;
 
     // VkCommandPoolCreateFlagBits / VkCommandBufferUsageFlags / VkCommandBufferLevel
     public const uint VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT = 0x2;
@@ -996,4 +1021,11 @@ internal struct VkPhysicalDeviceMemoryProperties
     public VkMemoryTypeArray memoryTypes;
     public uint memoryHeapCount;
     public VkMemoryHeapArray memoryHeaps;
+}
+[StructLayout(LayoutKind.Sequential)]
+internal struct VkDescriptorBufferInfo
+{
+    public ulong buffer;
+    public ulong offset;
+    public ulong range;
 }

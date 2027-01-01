@@ -648,11 +648,61 @@ namespace Microsoft.Xna.Framework.Graphics
             StateKey = unchecked(NextStateKey++);
         }
 
+#if OPENHARMONY
+        // Vulkan profile (mgfxc /Profile:Vulkan) stores matrix metadata with the rows and
+        // columns swapped relative to the HLSL declaration: RowCount is the number of HLSL
+        // columns and ColumnCount is the number of HLSL rows. The packed data layout stays
+        // the classic column-major layout: RowCount columns, each holding ColumnCount floats.
+        private static float OHOSMatrixComponent(in Matrix m, int row, int col)
+        {
+            switch (row * 4 + col)
+            {
+                case 0: return m.M11;
+                case 1: return m.M12;
+                case 2: return m.M13;
+                case 3: return m.M14;
+                case 4: return m.M21;
+                case 5: return m.M22;
+                case 6: return m.M23;
+                case 7: return m.M24;
+                case 8: return m.M31;
+                case 9: return m.M32;
+                case 10: return m.M33;
+                case 11: return m.M34;
+                case 12: return m.M41;
+                case 13: return m.M42;
+                case 14: return m.M43;
+                case 15: return m.M44;
+            }
+            return 0f;
+        }
+
+        private static void OHOSFillMatrix(float[] fData, in Matrix value, int columns, int rows, bool transpose)
+        {
+            for (var c = 0; c < columns && c < 4; c++)
+            {
+                for (var r = 0; r < rows && r < 4; r++)
+                {
+                    var row = transpose ? c : r;
+                    var col = transpose ? r : c;
+                    fData[c * rows + r] = OHOSMatrixComponent(value, row, col);
+                }
+            }
+        }
+#endif
+
         /// <inheritdoc cref="SetValue(bool)"/>
         public void SetValue(Matrix value)
         {
             if (ParameterClass != EffectParameterClass.Matrix || ParameterType != EffectParameterType.Single)
                 throw new InvalidCastException();
+
+#if OPENHARMONY
+            OHOSFillMatrix((float[])Data, value, RowCount, ColumnCount, false);
+            StateKey = unchecked(NextStateKey++);
+            return;
+#endif
+#if !OPENHARMONY
 
             // HLSL expects matrices to be transposed by default.
             // These unrolled loops do the transpose during assignment.
@@ -763,6 +813,7 @@ namespace Microsoft.Xna.Framework.Graphics
             }
 
             StateKey = unchecked(NextStateKey++);
+#endif
         }
 
         /// <summary>
@@ -779,6 +830,13 @@ namespace Microsoft.Xna.Framework.Graphics
 		{
             if (ParameterClass != EffectParameterClass.Matrix || ParameterType != EffectParameterType.Single)
                 throw new InvalidCastException();
+
+#if OPENHARMONY
+            OHOSFillMatrix((float[])Data, value, RowCount, ColumnCount, true);
+            StateKey = unchecked(NextStateKey++);
+            return;
+#endif
+#if !OPENHARMONY
 
             // HLSL expects matrices to be transposed by default, so copying them straight
             // from the in-memory version effectively transposes them back to row-major.
@@ -889,6 +947,7 @@ namespace Microsoft.Xna.Framework.Graphics
             }
 
 			StateKey = unchecked(NextStateKey++);
+#endif
 		}
 
         /// <inheritdoc cref="SetValue(bool)"/>
@@ -896,6 +955,14 @@ namespace Microsoft.Xna.Framework.Graphics
 		{
             if (ParameterClass != EffectParameterClass.Matrix || ParameterType != EffectParameterType.Single)
                 throw new InvalidCastException();
+
+#if OPENHARMONY
+            for (var i = 0; i < value.Length && i < Elements.Count; i++)
+                OHOSFillMatrix((float[])Elements[i].Data, value[i], Elements[i].RowCount, Elements[i].ColumnCount, false);
+            StateKey = unchecked(NextStateKey++);
+            return;
+#endif
+#if !OPENHARMONY
 
 		    if (RowCount == 4 && ColumnCount == 4)
 		    {
@@ -1022,6 +1089,7 @@ namespace Microsoft.Xna.Framework.Graphics
             }
 
             StateKey = unchecked(NextStateKey++);
+#endif
 		}
 
         /// <inheritdoc cref="SetValue(bool)"/>

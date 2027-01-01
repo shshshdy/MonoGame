@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -118,11 +118,12 @@ internal sealed class OHOSGamePlatform : GamePlatform
         if (manager == null || Game.GraphicsDevice == null)
             return;
 
-        var pp = Game.GraphicsDevice.PresentationParameters;
-        if (pp.BackBufferWidth != width || pp.BackBufferHeight != height)
+        // 走 GraphicsDeviceManager 的正式流程：改 PreferredBackBuffer 才会置 _shouldApplyChanges，
+        // ApplyChanges() 才会真正 Reset 设备并让后端重建交换链（此前直接改 pp 再 ApplyChanges 会被直接 return 掉）。
+        if (manager.PreferredBackBufferWidth != width || manager.PreferredBackBufferHeight != height)
         {
-            pp.BackBufferWidth = width;
-            pp.BackBufferHeight = height;
+            manager.PreferredBackBufferWidth = width;
+            manager.PreferredBackBufferHeight = height;
             manager.ApplyChanges();
         }
     }
